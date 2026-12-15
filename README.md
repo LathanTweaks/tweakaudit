@@ -141,11 +141,11 @@ sets to plain text, and looks inside `cmd /c "..."` and
 
 | Area | Status |
 | --- | --- |
-| Scanner and .reg parser on Linux, Python 3.10 to 3.13 | Tested |
-| Writing undo files that parse back to the same values | Tested |
-| Undo round trip through the real registry with `reg import` | Runs in CI on Windows |
-| GitHub Action and SARIF output | Runs in CI |
-| Real-world tweak packs | Not yet: please share examples in an issue |
+| Scanner and .reg parser, Python 3.10 to 3.13, Linux and Windows | VERIFIED in CI |
+| Writing undo files that parse back to the same values | VERIFIED |
+| Undo round trip through the real registry with `reg import` | VERIFIED in CI on GitHub's Windows runner |
+| GitHub Action and SARIF output | VERIFIED in CI |
+| Real-world tweak packs | UNVERIFIED: please share examples in an issue |
 
 ## Contributing
 
