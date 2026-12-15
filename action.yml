@@ -1,0 +1,38 @@
+name: TweakAudit
+description: Explain what the Windows tweak scripts in a repository change, and flag the risky ones.
+author: LathanTweaks
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  paths:
+    description: Files or folders to scan, separated by spaces.
+    default: "."
+  fail-on:
+    description: Fail the step if anything is this risky or worse (info, low, medium, high or critical). Empty never fails.
+    default: ""
+  sarif:
+    description: Where to write the SARIF file, for upload with github/codeql-action/upload-sarif.
+    default: tweakaudit.sarif
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install TweakAudit
+      shell: bash
+      run: python -m pip install --quiet "$GITHUB_ACTION_PATH"
+    - name: Scan
+      shell: bash
+      env:
+        TWEAKAUDIT_PATHS: ${{ inputs.paths }}
+        TWEAKAUDIT_FAIL_ON: ${{ inputs.fail-on }}
+        TWEAKAUDIT_SARIF: ${{ inputs.sarif }}
+      run: |
+        args=(scan --sarif "$TWEAKAUDIT_SARIF")
+        if [ -n "$TWEAKAUDIT_FAIL_ON" ]; then args+=(--fail-on "$TWEAKAUDIT_FAIL_ON"); fi
+        read -r -a paths <<< "$TWEAKAUDIT_PATHS"
+        tweakaudit "${args[@]}" "${paths[@]}"

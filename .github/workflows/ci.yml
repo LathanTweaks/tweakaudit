@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install ruff mypy
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+      - name: Type-check the Windows code paths too
+        run: mypy --platform win32
+
+  test:
+    needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.10", "3.11", "3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install . pytest
+      # On Windows this includes a round trip through the real registry with reg.exe,
+      # using a throwaway key under HKEY_CURRENT_USER.
+      - run: python -m pytest -q -rs
+      - name: Smoke test the installed command
+        run: tweakaudit scan tests/fixtures
+
+  action:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run this repository's GitHub Action on the test fixtures
+        uses: ./
+        with:
+          paths: tests/fixtures
+          sarif: tweakaudit.sarif
+      - run: python -c "import json; log = json.load(open('tweakaudit.sarif')); assert log['runs'][0]['results']"
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check dist/*
