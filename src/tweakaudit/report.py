@@ -32,7 +32,7 @@ def text_report(reports: list[FileReport], minimum: str = "low", width: int = 10
     floor = RISK_ORDER[minimum]
     indent = " " * 23
     for report in reports:
-        if report.error:
+        if report.error is not None:
             out.append(f"{report.path}: could not read it: {report.error}")
             out.append("")
             continue
@@ -59,8 +59,13 @@ def text_report(reports: list[FileReport], minimum: str = "low", width: int = 10
 
     total = counts(reports)
     parts = [f"{total[risk]} {risk}" for risk in reversed(RISKS) if total[risk]]
-    files = "file" if len(reports) == 1 else "files"
-    out.append(f"Checked {len(reports)} {files}: " + (", ".join(parts) if parts else "nothing found") + ".")
+    scanned = sum(report.error is None for report in reports)
+    failed = len(reports) - scanned
+    files = "file" if scanned == 1 else "files"
+    if failed:
+        out.append(f"Scan incomplete: {failed} of {len(reports)} files could not be checked.")
+    if scanned:
+        out.append(f"Checked {scanned} {files}: " + (", ".join(parts) if parts else "nothing found") + ".")
     top = highest(reports)
     if top:
         out.append(f"Highest risk: {top.upper()}")
@@ -82,6 +87,7 @@ def _finding_dict(finding: Finding) -> dict[str, Any]:
 
 def json_report(reports: list[FileReport]) -> str:
     total = counts(reports)
+    failed = sum(report.error is not None for report in reports)
     data = {
         "tool": "tweakaudit",
         "version": __version__,
@@ -95,7 +101,14 @@ def json_report(reports: list[FileReport]) -> str:
             }
             for report in reports
         ],
-        "summary": {"counts": {risk: total[risk] for risk in RISKS}, "highest": highest(reports)},
+        "summary": {
+            "counts": {risk: total[risk] for risk in RISKS},
+            "highest": highest(reports),
+            "files_checked": len(reports) - failed,
+            "files_failed": failed,
+            "scan_complete": failed == 0,
+        },
+        "limits": LIMITS,
     }
     return json.dumps(data, indent=2) + "\n"
 
@@ -108,8 +121,18 @@ def sarif_report(reports: list[FileReport]) -> str:
     """SARIF 2.1.0, the format GitHub code scanning reads."""
     rules: dict[str, dict[str, Any]] = {}
     results: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
     for report in reports:
         uri = report.path.replace("\\", "/")
+        if report.error is not None:
+            failures.append(
+                {
+                    "level": "error",
+                    "message": {"text": report.error},
+                    "locations": [{"physicalLocation": {"artifactLocation": {"uri": uri}}}],
+                }
+            )
+            continue
         for finding in report.findings:
             if finding.rule not in rules:
                 rules[finding.rule] = {
@@ -148,6 +171,9 @@ def sarif_report(reports: list[FileReport]) -> str:
                     }
                 },
                 "results": results,
+                "invocations": [
+                    {"executionSuccessful": not failures, "toolExecutionNotifications": failures}
+                ],
             }
         ],
     }

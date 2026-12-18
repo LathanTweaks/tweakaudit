@@ -1335,6 +1335,9 @@ def scan_reg_text(text: str) -> tuple[int, list[tuple[int, Finding]]]:
 def scan_file(path: Path, display: str | None = None) -> FileReport:
     shown = display or str(path)
     suffix = path.suffix.lower()
+    if suffix not in SCANNED_SUFFIXES:
+        error = "unsupported file type; use .reg, .ps1, .psm1, .bat or .cmd"
+        return FileReport(shown, "unsupported", error=error)
     kind = "reg" if suffix in REG_SUFFIXES else "ps" if suffix in PS_SUFFIXES else "cmd"
     report = FileReport(shown, kind)
     try:
@@ -1344,7 +1347,7 @@ def scan_file(path: Path, display: str | None = None) -> FileReport:
         else:
             report.lines, found = scan_script(text, kind)
     except (OSError, ValueError) as exc:
-        report.error = str(exc)
+        report.error = str(exc) or type(exc).__name__
         return report
     report.findings = [finding.at(shown, line) for line, finding in found]
     return report

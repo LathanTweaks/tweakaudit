@@ -99,3 +99,42 @@ def test_undo_on_windows(tmp_path, capsys):
     assert main(["undo", str(tweak)]) == 0
     text = (tmp_path / "t.undo.reg").read_bytes().decode("utf-16")
     assert "[-HKEY_CURRENT_USER\\Software\\TweakAuditCliTest]" in text
+
+
+def test_unsupported_file_does_not_get_a_clean_scan(tmp_path, capsys):
+    source = tmp_path / "notes.txt"
+    source.write_text("This is not a supported input.", encoding="utf-8")
+    assert main(["scan", str(source)]) == 2
+    out = capsys.readouterr().out
+    assert "unsupported file type" in out
+    assert "Scan incomplete: 1 of 1 files could not be checked." in out
+    assert "nothing found" not in out
+
+
+def test_partial_scan_preserves_findings_and_marks_both_exports(tmp_path, capsys):
+    invalid = tmp_path / "broken.reg"
+    invalid.write_text("Not a Registry Editor export", encoding="utf-8")
+    sarif = tmp_path / "report.sarif"
+    valid = FIXTURES / "sample-tweaks.bat"
+    assert main(["scan", "--json", "--sarif", str(sarif), str(valid), str(invalid)]) == 2
+
+    data = json.loads(capsys.readouterr().out)
+    assert data["summary"]["scan_complete"] is False
+    assert data["summary"]["files_checked"] == data["summary"]["files_failed"] == 1
+    assert data["summary"]["highest"] == "critical"
+    assert data["files"][0]["findings"]
+    assert data["files"][1]["error"]
+    assert "does not prove" in data["limits"]
+
+    run = json.loads(sarif.read_text(encoding="utf-8"))["runs"][0]
+    assert run["results"]
+    invocation = run["invocations"][0]
+    assert invocation["executionSuccessful"] is False
+    (notification,) = invocation["toolExecutionNotifications"]
+    assert notification["message"]["text"] == data["files"][1]["error"]
+    assert notification["locations"][0]["physicalLocation"]["artifactLocation"]["uri"].endswith("/broken.reg")
+
+    assert main(["scan", "--json", "--fail-on", "critical", str(valid)]) == 1
+    successful = json.loads(capsys.readouterr().out)
+    assert successful["summary"]["scan_complete"] is True
+    assert successful["summary"]["files_failed"] == 0
