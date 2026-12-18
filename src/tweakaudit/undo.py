@@ -225,15 +225,17 @@ class WindowsRegistry:
     def values(self, key: str) -> list[tuple[str, int, ValueData]]:
         handle = self._open(key)
         if handle is None:
-            return []
+            raise UndoError(f"Registry key disappeared while preparing undo: {key}")
         out: list[tuple[str, int, ValueData]] = []
         with handle:
             index = 0
             while True:
                 try:
                     name, data, value_type = self._winreg.EnumValue(handle, index)
-                except OSError:
-                    break
+                except OSError as exc:
+                    if getattr(exc, "winerror", None) == 259:  # ERROR_NO_MORE_ITEMS
+                        break
+                    raise UndoError(f"Could not finish reading {key}: {exc}") from exc
                 out.append((name, value_type, b"" if data is None else data))
                 index += 1
         return out
@@ -241,14 +243,16 @@ class WindowsRegistry:
     def subkeys(self, key: str) -> list[str]:
         handle = self._open(key)
         if handle is None:
-            return []
+            raise UndoError(f"Registry key disappeared while preparing undo: {key}")
         names: list[str] = []
         with handle:
             index = 0
             while True:
                 try:
                     names.append(self._winreg.EnumKey(handle, index))
-                except OSError:
-                    break
+                except OSError as exc:
+                    if getattr(exc, "winerror", None) == 259:  # ERROR_NO_MORE_ITEMS
+                        break
+                    raise UndoError(f"Could not finish reading {key}: {exc}") from exc
                 index += 1
         return names

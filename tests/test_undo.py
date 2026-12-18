@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 
-from tweakaudit import regfile
+from tweakaudit import cli, regfile
 from tweakaudit.regfile import KeyOp, ValueOp
 from tweakaudit.undo import MemoryRegistry, UndoError, WindowsRegistry, build_undo, undo_comments
 
@@ -127,3 +127,52 @@ def test_round_trip_through_the_real_registry(tmp_path):
         assert state() == before
     finally:
         subprocess.run(["reg", "delete", full, "/f"], capture_output=True)
+
+
+@pytest.mark.parametrize("failure_at", ["values", "subkeys"])
+def test_undo_cli_does_not_write_partial_registry_backup(tmp_path, monkeypatch, capsys, failure_at):
+    class FakeWinreg:
+        @staticmethod
+        def EnumValue(handle, index):
+            if index == 0:
+                return "Saved", "example", regfile.REG_SZ
+            error = OSError("registry read failed")
+            error.winerror = 5 if failure_at == "values" else 259
+            raise error
+
+        @staticmethod
+        def EnumKey(handle, index):
+            error = OSError("registry read failed")
+            error.winerror = 5
+            raise error
+
+    class Handle:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def Close(self):
+            pass
+
+    reader = WindowsRegistry.__new__(WindowsRegistry)
+    reader._winreg = FakeWinreg()
+    monkeypatch.setattr(reader, "_open", lambda key: Handle())
+    monkeypatch.setattr(cli, "WindowsRegistry", lambda: reader)
+
+    tweak = tmp_path / "tweak.reg"
+    tweak.write_text(V5 + f"[-{BASE}]\r\n", encoding="utf-8")
+    for existing in (False, True):
+        output = tmp_path / "undo.reg"
+        if existing:
+            output.write_bytes(b"keep existing backup")
+        assert cli.main(["undo", str(tweak), "-o", str(output), "--force"]) == cli.EXIT_ERROR
+        result = capsys.readouterr()
+        assert "Could not finish reading" in result.err
+        assert BASE in result.err
+        assert "Wrote" not in result.out
+        if existing:
+            assert output.read_bytes() == b"keep existing backup"
+        else:
+            assert not output.exists()
