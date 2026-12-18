@@ -78,7 +78,15 @@ them TweakAudit prints an "Undo by hand" note per change instead.
 | --- | --- |
 | 0 | Scan finished |
 | 1 | Something was at least as risky as `--fail-on` |
-| 2 | A file could not be read, or the command was used wrongly |
+| 2 | One or more inputs could not be scanned, or the command was used wrongly |
+
+Explicit files must have a supported extension: `.reg`, `.ps1`, `.psm1`,
+`.bat`, or `.cmd`. Folder scans still look only for supported files.
+If a scan has both readable and failed inputs, the report keeps the findings
+from the readable files but marks the scan incomplete. JSON exposes
+`summary.scan_complete`, `summary.files_checked`, and `summary.files_failed`;
+SARIF records the failure under the run invocation. A complete scan with no
+findings still does not mean that a script is safe.
 
 ## In GitHub Actions
 

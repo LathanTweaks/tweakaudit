@@ -29,9 +29,11 @@ def _parser() -> argparse.ArgumentParser:
 
     scan = commands.add_parser(
         "scan",
-        help="explain what .reg, .ps1, .bat and .cmd files change",
-        description="Explain what .reg, .ps1, .bat and .cmd files change, and how risky each change is. "
-        "Files are read as text and never run.",
+        help="explain what .reg, .ps1, .psm1, .bat and .cmd files change",
+        description=(
+            "Explain what .reg, .ps1, .psm1, .bat and .cmd files change and how risky it is. "
+            "Files are read as text and never run."
+        ),
     )
     scan.add_argument("paths", nargs="+", type=Path, help="files or folders to scan")
     scan.add_argument("--all", action="store_true", help="also show info-level changes")
@@ -72,7 +74,7 @@ def _scan(args: argparse.Namespace) -> int:
         sys.stdout.write(text_report(reports, "info" if args.all else "low"))
     if args.sarif:
         args.sarif.write_text(sarif_report(reports), encoding="utf-8")
-    if any(report.error for report in reports):
+    if any(report.error is not None for report in reports):
         return EXIT_ERROR
     top = highest(reports)
     if args.fail_on and top and RISK_ORDER[top] >= RISK_ORDER[args.fail_on]:
