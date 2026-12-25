@@ -48,6 +48,20 @@ pipx install git+https://github.com/LathanTweaks/tweakaudit
 (or `pip install git+https://github.com/LathanTweaks/tweakaudit`). It is not on
 PyPI yet.
 
+## Desktop app (no terminal after setup)
+
+On Windows, download or clone this repository, install Python 3.10+ with the
+standard Tcl/Tk component, and double-click **Launch TweakAudit.pyw**. If you
+installed TweakAudit already, launch the `tweakaudit-gui` application instead;
+Windows provides a graphical entry point without a console. On Linux, the
+Tk package may be separate (for example `python3-tk`).
+
+Add files or folders, click **Scan**, review the risk summary and plain-English
+findings, and save a text, JSON or SARIF report. Incomplete scans remain visible.
+On Windows, **Make registry backup** writes a new registry undo file without
+changing your registry. It never runs or applies a tweak. Keep the undo file
+in a safe place. A scan or backup can be helpful, but is not proof the script is safe.
+
 ## Use it
 
 Scan files or whole folders:
