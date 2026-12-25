@@ -39,3 +39,35 @@ def test_no_scan_report_overwrites_input(tmp_path, capsys):
 def test_scan_requires_supported_files(tmp_path):
     with pytest.raises(ValueError, match=r"No \.reg"):
         scan_paths([tmp_path])
+
+
+def test_windows_real_desktop_scan(tmp_path):
+    import sys
+    import time
+    import tkinter as tk
+
+    from tweakaudit.gui import Desktop
+
+    if sys.platform != "win32":
+        pytest.skip("Windows graphical smoke test")
+    source = tmp_path / "sample.cmd"
+    source.write_text("netsh advfirewall set allprofiles state off", encoding="utf-8")
+    root = tk.Tk()
+    try:
+        app = Desktop(root)
+        root.update()
+        assert root.winfo_ismapped()
+        app.add([str(source)])
+        app.scan_button.invoke()
+        deadline = time.monotonic() + 10
+        while app.busy and time.monotonic() < deadline:
+            root.update()
+            time.sleep(0.03)
+        root.update()
+        assert not app.busy and app.reports
+        assert "CRITICAL" in app.report.get("1.0", "end")
+        assert "CRITICAL" in app.status.get()
+        assert app.export_buttons[0].cget("state") == "normal"
+        assert source.read_text(encoding="utf-8") == "netsh advfirewall set allprofiles state off"
+    finally:
+        root.destroy()
