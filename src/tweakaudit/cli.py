@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__, regfile
+from .output import protect_inputs
 from .regfile import RegFileError
 from .report import highest, json_report, sarif_report, text_report
 from .rules import RISK_ORDER, RISKS
@@ -73,7 +74,12 @@ def _scan(args: argparse.Namespace) -> int:
     else:
         sys.stdout.write(text_report(reports, "info" if args.all else "low"))
     if args.sarif:
-        args.sarif.write_text(sarif_report(reports), encoding="utf-8")
+        try:
+            protect_inputs(args.sarif, files)
+            args.sarif.write_text(sarif_report(reports), encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            print(f"tweakaudit: {exc}", file=sys.stderr)
+            return EXIT_ERROR
     if any(report.error is not None for report in reports):
         return EXIT_ERROR
     top = highest(reports)
@@ -88,17 +94,15 @@ def _undo(args: argparse.Namespace) -> int:
     if output.exists() and not args.force:
         print(f"tweakaudit: {output} already exists (use --force to replace it)", file=sys.stderr)
         return EXIT_ERROR
-    if output.resolve() == source.resolve():
-        print("tweakaudit: the undo file cannot replace the tweak file", file=sys.stderr)
-        return EXIT_ERROR
     try:
+        protect_inputs(output, [source])
         parsed = regfile.parse(read_text(source))
         reader = WindowsRegistry()
         ops = build_undo(parsed.ops, reader)
+        output.write_bytes(regfile.dump_bytes(ops, undo_comments(source.name)))
     except (OSError, ValueError, RegFileError, UndoError) as exc:
         print(f"tweakaudit: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    output.write_bytes(regfile.dump_bytes(ops, undo_comments(source.name)))
     print(f"Wrote {output} ({len(ops)} entries). Keep it until you are happy with the tweak.")
     return EXIT_OK
 
