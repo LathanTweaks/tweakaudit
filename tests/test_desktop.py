@@ -69,5 +69,19 @@ def test_windows_real_desktop_scan(tmp_path):
         assert "CRITICAL" in app.status.get()
         assert app.export_buttons[0].cget("state") == "normal"
         assert source.read_text(encoding="utf-8") == "netsh advfirewall set allprofiles state off"
+        extra = tmp_path / "other.cmd"
+        extra.write_text("echo harmless", encoding="utf-8")
+        app.add([str(extra)])
+        assert not app.reports and app.report.get("1.0", "end").strip() == ""
+        assert app.export_buttons[0].cget("state") == "disabled"
+        assert app.undo_button.cget("state") == "disabled"
+        app.scan()
+        app.clear()  # simulate a changed selection before background completion
+        deadline = time.monotonic() + 10
+        while app.busy and time.monotonic() < deadline:
+            root.update()
+            time.sleep(0.03)
+        assert not app.busy and not app.reports
+        assert app.export_buttons[0].cget("state") == "disabled"
     finally:
         root.destroy()

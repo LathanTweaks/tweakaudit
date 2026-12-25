@@ -60,7 +60,8 @@ class Desktop:
         self.root = root
         self.paths: list[Path] = []
         self.reports: list[FileReport] = []
-        self.results: queue.Queue[list[FileReport] | Exception] = queue.Queue()
+        self.results: queue.Queue[tuple[int, list[FileReport] | Exception]] = queue.Queue()
+        self.revision = 0
         self.busy = False
         root.title(f"TweakAudit {__version__}")
         root.geometry("980x720")
@@ -140,15 +141,25 @@ class Desktop:
         for button in self.export_buttons:
             button.configure(state="normal" if self.reports and not self.busy else "disabled")
         self.undo_button.configure(
-            state="normal" if sys.platform == "win32" and not self.busy else "disabled"
+            state="normal" if sys.platform == "win32" and self.reports and not self.busy else "disabled"
         )
 
+    def invalidate(self) -> None:
+        self.revision += 1
+        self.reports = []
+        self.refresh()
+        self.status.set("Inputs changed. Scan again before saving results.")
+        self.update_controls()
+
     def add(self, paths: list[str]) -> None:
+        changed = False
         for path in map(Path, paths):
             if path not in self.paths:
                 self.paths.append(path)
                 self.listbox.insert("end", str(path))
-        self.update_controls()
+                changed = True
+        if changed:
+            self.invalidate()
 
     def add_files(self) -> None:
         self.add(
@@ -165,20 +176,24 @@ class Desktop:
             self.add([folder])
 
     def remove_selected(self) -> None:
-        for index in reversed(self.listbox.curselection()):  # type: ignore[no-untyped-call]
+        selected = self.listbox.curselection()  # type: ignore[no-untyped-call]
+        for index in reversed(selected):
             del self.paths[index]
             self.listbox.delete(index)
-        self.update_controls()
+        if selected:
+            self.invalidate()
 
     def clear(self) -> None:
-        self.paths.clear()
-        self.listbox.delete(0, "end")
-        self.update_controls()
+        if self.paths:
+            self.paths.clear()
+            self.listbox.delete(0, "end")
+            self.invalidate()
 
     def scan(self) -> None:
         if self.busy or not self.paths:
             return
         selected = self.paths.copy()
+        revision = self.revision
         self.busy = True
         self.reports = []
         self.refresh()
@@ -187,20 +202,24 @@ class Desktop:
 
         def work() -> None:
             try:
-                self.results.put(scan_paths(selected))
+                self.results.put((revision, scan_paths(selected)))
             except Exception as exc:
-                self.results.put(exc)
+                self.results.put((revision, exc))
 
         threading.Thread(target=work, daemon=True).start()
         self.root.after(70, self.poll)
 
     def poll(self) -> None:
         try:
-            result = self.results.get_nowait()
+            revision, result = self.results.get_nowait()
         except queue.Empty:
             self.root.after(70, self.poll)
             return
         self.busy = False
+        if revision != self.revision:
+            self.status.set("Inputs changed during scanning. Scan again before saving results.")
+            self.update_controls()
+            return
         if isinstance(result, Exception):
             self.status.set(f"Scan could not finish: {result}")
         else:
@@ -225,6 +244,8 @@ class Desktop:
         self.report.configure(state="disabled")
 
     def undo(self) -> None:
+        if self.busy or not self.reports or sys.platform != "win32":
+            return
         source = filedialog.askopenfilename(
             parent=self.root, title="Choose a registry tweak", filetypes=[("Registry file", "*.reg")]
         )
@@ -253,6 +274,8 @@ class Desktop:
             self.status.set(f"Undo file saved: {output}. Registry was not changed.")
 
     def save(self, kind: str, extension: str) -> None:
+        if self.busy or not self.reports:
+            return
         output = filedialog.asksaveasfilename(
             parent=self.root,
             title="Save report",
@@ -261,6 +284,7 @@ class Desktop:
         )
         if output:
             try:
+                protect_inputs(Path(output), discover(self.paths))
                 export_report(Path(output), self.reports, kind)
             except (OSError, ValueError) as exc:
                 messagebox.showerror("Could not save report", str(exc), parent=self.root)
